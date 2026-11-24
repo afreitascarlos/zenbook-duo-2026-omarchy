@@ -148,7 +148,7 @@ Adds `xe.enable_dpcd_backlight=1` to `/etc/default/limine` (backup `limine.bak.z
 - **Fix:** burakgon's TCSS patches ([`display-edp2-tcss`](https://github.com/burakgon/zenbook-duo-2026-linux/tree/main/modules/display-edp2-tcss), sent upstream). They make `xe` request TCSS power for port B itself.
 - **Why not burakgon's module as-is:** his build uses vanilla kernel.org sources. The Omarchy kernel carries about 27 patches of its own to `xe`/`i915` (PSR / panel-replay quirks for Panther Lake laptops, xe shrinker…), and a vanilla build would silently drop them.
 - **What the step installs:** the DKMS package `zenbook-duo-omarchy-xe` 1.0 (`dkms/`). Its `build.sh` rebuilds Omarchy's own `xe`:
-  1. kernel.org `v<version>`, `drivers/gpu/drm/{xe,i915}` only.
+  1. kernel.org `v<version>`, `drivers/gpu/drm/{xe,i915}` only. The sparse clone comes from Google's mirror (`kernel.googlesource.com`) because `git.kernel.org` ignores `--filter=blob:none` and sends the whole tree (100+ MB). The commit is checked against kernel.org's tag, and `git.kernel.org` stays as the fallback.
   2. The `xe`/`i915` parts of the linux-omarchy patches, taken from the [omarchy-pkgs](https://github.com/omacom-io/omarchy-pkgs) commit with the same `pkgver`/`pkgrel`, applied in PKGBUILD order.
   3. The 3 TCSS patches.
 - **Safety check:** the result is compared with the stock `xe.ko`. Any difference beyond the fix's own functions fails the build, and the stock driver stays in use.
@@ -272,6 +272,11 @@ The password prompt runs from the initramfs, which has no Bluetooth. Put the key
 
 ### Hot-unplugging an external monitor froze the machine
 Seen once (`xe intel_dmc_wl.c:227` WARNING storm). No fix yet.
+
+### DKMS modules unsigned on linux-omarchy 7.2.15-4
+The `sign-file` in `linux-omarchy-headers` 7.2.15-4 needs OpenSSL 4 (`libcrypto.so.4`) while Arch ships OpenSSL 3, so DKMS prints `Failed to sign module` and installs `xe` and `hid-asus` unsigned.
+- **Today:** harmless. Secure Boot is off, `module.sig_enforce=N` and lockdown is `none`, so unsigned modules load.
+- **With Secure Boot and signature enforcement:** the unsigned `xe` would be refused and the stock one used. Re-sign with `sudo dkms install --force -m <module> -v <version> -k <kernel>` once `sign-file` runs again.
 
 ## Layout
 

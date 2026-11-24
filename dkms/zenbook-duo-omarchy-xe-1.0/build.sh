@@ -7,7 +7,8 @@
 #
 # Sources for KERNELVER (e.g. 7.2.15-1-omarchy) are put together exactly like the
 # linux-omarchy package does it, restricted to drivers/gpu/drm/{xe,i915}:
-#   1. kernel.org stable tag v7.2.15 (sparse clone, a few MB)
+#   1. kernel.org stable tag v7.2.15 (sparse clone, a few MB, from the googlesource
+#      mirror; git.kernel.org itself is the fallback)
 #   2. the xe/i915 parts of Omarchy's kernel patches, in PKGBUILD order, taken from the
 #      omarchy-pkgs commit that has pkgver=7.2.15 pkgrel=1
 #   3. patches/ (burakgon/zenbook-duo-2026-linux display-edp2-tcss, xe #9196)
@@ -22,6 +23,12 @@ here="$(cd "$(dirname "$0")" && pwd)"
 cache="${ZDX_CACHE:-/var/cache/zenbook-duo-omarchy-xe}"
 pkgs_repo=https://github.com/omacom-io/omarchy-pkgs.git
 stable_repo=https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
+# git.kernel.org ignores --filter=blob:none and sends the whole tree (100+ MB), so the
+# sparse clone goes to Google's kernel.org mirror first, which supports partial clone.
+stable_mirrors=(
+	https://kernel.googlesource.com/pub/scm/linux/kernel/git/stable/linux.git
+	"$stable_repo"
+)
 export GIT_TERMINAL_PROMPT=0
 git_net() { timeout "$1" git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 "${@:2}"; }
 log() { echo "zenbook-duo-omarchy-xe: $*" >&2; }
@@ -60,6 +67,25 @@ find_commit() {
 	return 1
 }
 
+# fetch_stable DIR: sparse checkout of $tag (drivers/gpu/drm/{xe,i915}) into DIR, trying
+# each mirror in turn. The commit must match kernel.org's own tag.
+fetch_stable() {
+	local dir="$1" url want got
+	want="$(git_net 60 ls-remote "$stable_repo" "refs/tags/$tag^{}" | cut -f1)" || want=""
+	[[ -n $want ]] || log "WARNING: cannot read $tag from $stable_repo, the mirror's commit is not checked"
+	for url in "${stable_mirrors[@]}"; do
+		rm -rf "$dir"
+		git_net 600 -c advice.detachedHead=false clone -q --depth 1 --filter=blob:none --no-checkout --branch "$tag" "$url" "$dir" 2>/dev/null &&
+			git -C "$dir" sparse-checkout set --no-cone /drivers/gpu/drm/xe/ /drivers/gpu/drm/i915/ &&
+			git_net 600 -C "$dir" checkout -q || { log "cannot fetch $url $tag"; continue; }
+		got="$(git -C "$dir" rev-parse HEAD)"
+		[[ -z $want || $got == "$want" ]] || { log "$url: $tag is $got, kernel.org has $want"; continue; }
+		return 0
+	done
+	rm -rf "$dir"
+	return 1
+}
+
 # sources KERNELVER: make sure $cache/src/KERNELVER holds vanilla + Omarchy xe/i915 sources
 sources() {
 	local kver="$1" dest="$cache/src/$1" repo commit work p n=0
@@ -71,9 +97,7 @@ sources() {
 
 	rm -rf "$cache"/work.* # leftovers of an interrupted run
 	work="$(mktemp -d "$cache/work.XXXXXX")"
-	git_net 600 -c advice.detachedHead=false clone -q --depth 1 --filter=blob:none --no-checkout --branch "$tag" "$stable_repo" "$work/src" 2>/dev/null &&
-		git -C "$work/src" sparse-checkout set --no-cone /drivers/gpu/drm/xe/ /drivers/gpu/drm/i915/ &&
-		git_net 600 -C "$work/src" checkout -q || { log "cannot fetch $stable_repo $tag"; return 1; }
+	fetch_stable "$work/src" || { log "cannot fetch $tag from any mirror"; return 1; }
 	rm -rf "$work/src/.git"
 
 	# Omarchy applies every *.patch of its source array in order with --fuzz=0.

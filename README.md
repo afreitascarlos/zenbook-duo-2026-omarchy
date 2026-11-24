@@ -30,6 +30,8 @@ Optional (run by name, not part of `all`):
 
 ## Install
 
+**Turn Secure Boot off** in the BIOS before running the steps. `hid-asus` and `edp2-xe` install kernel modules through DKMS, which are signed with a key that is created on your machine and that the firmware doesn't trust (or, on some kernels, not signed at all, see [known issues](#dkms-modules-cant-be-signed-on-linux-omarchy-7215-4)). With Secure Boot on, they may be refused and those fixes won't work. Check with `bootctl status | grep "Secure Boot"`.
+
 On a fresh Omarchy install:
 
 ```sh
@@ -59,7 +61,7 @@ Every step is safe to run again. Steps that change the system use `sudo`.
 | Auto-rotation (sideways / book mode) | ✅ | `packages`, `hyprland` |
 | Bottom screen off when keyboard is on it | ✅ | `hyprland` |
 | OLED brightness, both screens in sync | ✅ | `brightness`, `hyprland` |
-| Brightness / Fn keys, keyboard backlight, mic LED | 🧪 installed, testing | `hid-asus` |
+| Brightness / Fn keys, keyboard backlight, mic LED | ✅ fixed | `hid-asus` |
 | Fn-lock: F1–F12 by default, Fn+Esc toggles | ✅ fixed | `hid-asus` |
 | Touchpad palm rejection / disable-while-typing | ✅ fixed | `touchpad-palm` |
 | Ghost / flickering cursor on the top screen | ✅ fixed | `psr-et-off` |
@@ -140,6 +142,7 @@ Adds `xe.enable_dpcd_backlight=1` to `/etc/default/limine` (backup `limine.bak.z
   - Makes F1–F12 the default on the top row, with Fn for the media keys (burakgon's default is the reverse). **Fn+Esc** toggles. The state is shared by the USB and Bluetooth links and resets to F-keys at boot. Set the default with `options hid_asus zenbook_duo_fn_lock=0` (media keys first) in `/etc/modprobe.d/`. Our change is `dkms/zenbook-duo-hid-asus-1.7/fn-lock.patch`.
   - Keeps the keyboard's battery reports from acting as key presses.
 - The keyboard switches over without a reboot.
+- **Verified:** brightness and other Fn keys, keyboard backlight and mic-mute LED, tested several times.
 - **Kernel support:** sources exist for kernel **7.2.x and 7.3.x only**. On 7.4+ the build is skipped and the stock driver is used. Check burakgon's repo for a newer version.
 - **Undo:** `sudo dkms remove zenbook-duo-hid-asus/1.7 --all`, then reboot.
 
@@ -273,10 +276,8 @@ The password prompt runs from the initramfs, which has no Bluetooth. Put the key
 ### Hot-unplugging an external monitor froze the machine
 Seen once (`xe intel_dmc_wl.c:227` WARNING storm). No fix yet.
 
-### DKMS modules unsigned on linux-omarchy 7.2.15-4
-The `sign-file` in `linux-omarchy-headers` 7.2.15-4 needs OpenSSL 4 (`libcrypto.so.4`) while Arch ships OpenSSL 3, so DKMS prints `Failed to sign module` and installs `xe` and `hid-asus` unsigned.
-- **Today:** harmless. Secure Boot is off, `module.sig_enforce=N` and lockdown is `none`, so unsigned modules load.
-- **With Secure Boot and signature enforcement:** the unsigned `xe` would be refused and the stock one used. Re-sign with `sudo dkms install --force -m <module> -v <version> -k <kernel>` once `sign-file` runs again.
+### DKMS modules can't be signed on linux-omarchy 7.2.15-4
+The `sign-file` tool in `linux-omarchy-headers` 7.2.15-4 is linked against OpenSSL 4 (`libcrypto.so.4`), but Arch ships OpenSSL 3. DKMS prints `Failed to sign module … libcrypto.so.4: cannot open shared object file` and installs `hid-asus` and `xe` unsigned. With Secure Boot off, as the [install section](#install) asks, unsigned modules load normally and the warning can be ignored.
 
 ## Layout
 

@@ -14,6 +14,7 @@ Fixes and a small daemon that make the ASUS Zenbook Duo 2026 (UX8407AA, Intel Pa
 - No ghost or flickering cursor on the top screen
 - 10-bit colour on both panels
 - Lid close with the keyboard docked: the laptop stays asleep
+- Bluetooth shown as on in the bar after resuming from hibernation
 - A power-saver profile that really saves power, and lower idle power
 
 Optional (run by name, not part of `all`):
@@ -67,6 +68,7 @@ Every step is safe to run again. Steps that change the system use `sudo`.
 | Ghost / flickering cursor on the top screen | ✅ fixed | `psr-et-off` |
 | 10-bit colour on both OLED panels (was 6-bit + dithering) | ✅ | `dsc-10bit`, `hyprland` |
 | Lid close with keyboard docked: stays asleep | ✅ fixed | `kbd-lid-wake` |
+| Bar shows Bluetooth off after resuming from hibernation | ✅ fixed (test after next hibernate pending) | `bt-resume` |
 | Power-saver profile really saves power (quiet fans, SoC low-power, GPU power saving) | ✅ fixed | `power-profile-sync` |
 | Idle platform devices kept powered on | ✅ fixed (small gain) | `runtime-pm` |
 | Battery charge limit 80% + 24 h full charge from the bar | ✅ optional | `charge-limit` |
@@ -196,6 +198,20 @@ Adds `xe.enable_dpcd_backlight=1` to `/etc/default/limine` (backup `limine.bak.z
 - **Problem:** with the lid closed over the docked keyboard, the keyboard's USB remote wakeup wakes the laptop seconds after it suspends. Seen here: suspend at 08:56:42, awake at 08:56:44.
 - **Fix:** burakgon's [`power-kbd-lid-wake`](https://github.com/burakgon/zenbook-duo-2026-linux/tree/main/modules/power-kbd-lid-wake): a systemd-sleep hook turns the keyboard's USB wakeup off before a lid-closed suspend and back on after resume. With the lid open, a key press still wakes the laptop.
 
+### `bt-resume`
+- **Problem:** after resuming from hibernation, the Omarchy bar shows Bluetooth as off (crossed-out icon) and clicking it does nothing, although the adapter is on and works (`bluetoothctl show` → `Powered: yes`).
+- **Cause:**
+  - On resume from hibernation, `btintel_pcie` resets the controller and probes it again (`btintel_pcie 0000:00:14.7: resetting`, then `BT reprobe failed`, which only means the probe was deferred until resume finished). The kernel removes `hci0` and adds a new one.
+  - bluetoothd drops `/org/bluez/hci0` from D-Bus, adds it back with `Powered: no` and powers it on a few milliseconds later.
+  - Quickshell (the bar) starts listening for the new adapter's property changes only when it handles the `InterfacesAdded` signal, and never reads the properties again. The `Powered: yes` change arrives before it listens, so the bar keeps showing the adapter as off.
+  - Clicking the icon runs `omarchy-bluetooth-power on`, which finds the adapter already on and does nothing, so the bar stays wrong.
+- **Fix:** a systemd-sleep hook, `/usr/lib/systemd/system-sleep/zenbook-duo-bt-resync`. Before hibernation it saves the inode of `hci0`'s sysfs directory, which changes when `hci0` is replaced. After resume, without holding up resume (`systemd-run`), it waits until the new `hci0` is on, then switches it off and on once. The bar sees that change and shows Bluetooth as on again. Nothing is connected yet at that point, so nothing gets disconnected.
+  - An adapter you turned off (Omarchy's toggle sets an rfkill block) stays off.
+  - A plain suspend doesn't replace `hci0`, so the hook does nothing then, including a suspend-then-hibernate that woke before hibernating.
+- burakgon's project has no fix for this (KDE's Bluetooth applet doesn't have this problem).
+- **Check:** after a hibernate, `journalctl -u zenbook-duo-bt-resync` → `hci0 was replaced; switched it off and on so the bar shows it as on`.
+- **By hand, without the step:** `bluetoothctl power off; bluetoothctl power on`.
+
 ### `power-profile-sync`
 - **Problem:** choosing **power-saver** only changed the CPU's energy preference. The firmware (`asus-wmi`) and the Intel SoC Power Slider stayed in `balanced`, so no quiet fans and no low-power limits, and the Xe GPU stayed in `base`. The kernel's combined `platform_profile` only offers choices every handler shares, and `asus-wmi` calls its low-power mode `quiet` while the SoC slider calls it `low-power`.
 - **Fix:** burakgon's [`power-profile-sync`](https://github.com/burakgon/zenbook-duo-2026-linux/tree/main/modules/power-profile-sync), unchanged except the install path (`/usr/local/lib/zenbook-duo/`). A small service follows power-profiles-daemon over D-Bus (no polling) and after resume, and writes each handler itself. A drop-in starts power-profiles-daemon with `--block-driver=platform_profile`, otherwise performance → power-saver snaps back to balanced.
@@ -293,7 +309,7 @@ files/mkinitcpio.conf.d/      → /etc/mkinitcpio.conf.d/
 files/pacman-hooks/           → /etc/pacman.d/hooks/
 files/libinput/               → /etc/libinput/local-overrides.quirks (section)
 files/systemd/                → /etc/systemd/system/
-files/system-sleep/           → /usr/lib/systemd/system-sleep/
+files/system-sleep/           → /usr/lib/systemd/system-sleep/ (kbd-lid-wake, bt-resume)
 files/power/                  → /usr/local/lib/zenbook-duo/
 files/udev/                   → /etc/udev/rules.d/
 files/battery/                → /usr/local/bin/, /etc/sudoers.d/ (optional charge-limit)
@@ -319,7 +335,7 @@ This project would not exist without **[burakgon/zenbook-duo-2026-linux](https:/
 | `runtime-pm` | [`power-runtime-pm`](https://github.com/burakgon/zenbook-duo-2026-linux/tree/main/modules/power-runtime-pm), unchanged |
 | `raydium`, `brightness`, rotation | his hardware report: the touchscreen driver conflict, DPCD backlight, the accelerometer mount matrix, and the keyboard USB/Bluetooth IDs |
 
-Written for this project: the Hyprland side (`zenbook-duo.lua`, the `zenbook-duo-rotate` daemon for rotation, keyboard dock and brightness sync), `install.sh`, the Omarchy-kernel `xe` rebuild and its safety check, the Fn-lock change, and the battery charge limit with its bar widget (`charge-limit`, first written on a Zenbook S14).
+Written for this project: the Hyprland side (`zenbook-duo.lua`, the `zenbook-duo-rotate` daemon for rotation, keyboard dock and brightness sync), `install.sh`, the Omarchy-kernel `xe` rebuild and its safety check, the Fn-lock change, the Bluetooth fix after hibernation (`bt-resume`), and the battery charge limit with its bar widget (`charge-limit`, first written on a Zenbook S14).
 
 I would also like to thank the [Omarchy](https://omarchy.org) team ([GitHub](https://github.com/omacom/omarchy)), especially [DHH](https://dhh.dk), for bringing back the joy of tinkering with a new OS.
 

@@ -1,0 +1,75 @@
+#!/bin/sh
+# Bluetooth shows as off in the Omarchy bar after resuming from hibernation, while the
+# adapter is really on and works.
+#
+# On a resume from hibernation, btintel_pcie resets the controller and probes it again,
+# so the kernel removes hci0 and adds a new one. bluetoothd then drops /org/bluez/hci0
+# from D-Bus, adds it back (Powered: no) and powers it on a few milliseconds later.
+# Quickshell (the Omarchy bar) starts listening for the new adapter's PropertiesChanged
+# only when it handles InterfacesAdded, and never reads the properties again. When the
+# Powered: yes change arrives before it listens, the change is lost and the bar keeps
+# showing Bluetooth as off. Clicking it then runs `omarchy-bluetooth-power on`, which
+# finds the adapter already on and changes nothing, so the bar stays wrong.
+#
+# Fix: after a resume in which hci0 was replaced, wait until the new adapter is on,
+# then switch it off and on once, so the bar sees a real Powered: yes change.
+# Nothing is connected yet at that point, so nothing is lost. An adapter that is off
+# (rfkill block from Omarchy's toggle) is left off. A plain suspend doesn't replace
+# hci0, so a suspend-then-hibernate that never reached hibernation does nothing.
+#
+# Called by systemd-sleep with "pre|post" and the sleep type, and by itself (through
+# systemd-run, so resume isn't held up) with "resync".
+state=/run/zenbook-duo/bt-node
+
+# Inode of the first adapter's sysfs directory. kernfs gives a new number to every
+# node it creates, so it changes exactly when hci0 is removed and added again.
+node() {
+	for h in /sys/class/bluetooth/hci*; do
+		[ -e "$h" ] && stat -L -c %i "$h" 2>/dev/null && return
+	done
+}
+
+powered() {
+	timeout 2 bluetoothctl show 2>/dev/null | grep -q 'Powered: yes'
+}
+
+case "$1/$2" in
+pre/hibernate | pre/hybrid-sleep | pre/suspend-then-hibernate)
+	mkdir -p /run/zenbook-duo
+	node >"$state"
+	;;
+post/hibernate | post/hybrid-sleep | post/suspend-then-hibernate)
+	[ -s "$state" ] || exit 0
+	systemd-run --no-block --collect --quiet --unit=zenbook-duo-bt-resync \
+		"$(readlink -f "$0")" resync
+	;;
+resync/)
+	old=$(cat "$state" 2>/dev/null)
+	rm -f "$state"
+	[ -n "$old" ] || exit 0
+	# The new hci0 is probed after resume and loads its firmware (~0.5 s here).
+	i=0
+	while [ "$(node)" = "$old" ] || [ -z "$(node)" ]; do
+		i=$((i + 1))
+		[ $i -le 100 ] || { echo "hci0 was not replaced, nothing to do"; exit 0; }
+		sleep 0.2
+	done
+	i=0
+	until powered; do
+		i=$((i + 1))
+		[ $i -le 50 ] || { echo "adapter stayed off (rfkill block?), leaving it off"; exit 0; }
+		sleep 0.2
+	done
+	# Give the bar a moment to pick up the new adapter before the change it must see.
+	sleep 2
+	timeout 5 bluetoothctl power off >/dev/null 2>&1
+	timeout 5 bluetoothctl power on >/dev/null 2>&1
+	if powered; then
+		echo "hci0 was replaced; switched it off and on so the bar shows it as on"
+	else
+		echo "power on after the resync failed" >&2
+		exit 1
+	fi
+	;;
+esac
+exit 0

@@ -13,7 +13,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 F="$HERE/files"
 
 # "all" runs STEPS; OPTIONAL steps only run when named.
-STEPS=(packages raydium ish-firmware hyprland brightness boot-orientation hid-asus edp2-xe touchpad-palm psr-et-off dsc-10bit kbd-lid-wake power-profile-sync runtime-pm)
+STEPS=(packages raydium ish-firmware hyprland brightness boot-orientation hid-asus edp2-xe touchpad-palm psr-et-off dsc-10bit kbd-lid-wake bt-resume power-profile-sync runtime-pm)
 OPTIONAL=(keyboard-intl charge-limit limine-menu)
 
 say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
@@ -267,6 +267,11 @@ step_dsc_10bit() {
 step_kbd_lid_wake() {
 	say "kbd-lid-wake: the docked keyboard must not wake the laptop while the lid is closed"
 	sudo install -D -m 0755 "$F/system-sleep/zenbook-duo-kbd-lid-wake" /usr/lib/systemd/system-sleep/zenbook-duo-kbd-lid-wake
+}
+
+step_bt_resume() {
+	say "bt-resume: the Omarchy bar shows Bluetooth as on again after resuming from hibernation"
+	sudo install -D -m 0755 "$F/system-sleep/zenbook-duo-bt-resync" /usr/lib/systemd/system-sleep/zenbook-duo-bt-resync
 }
 
 step_power_profile_sync() {

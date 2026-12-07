@@ -14,15 +14,21 @@
 # so it follows Omarchy's updates of the file.
 
 build() {
-  local conf=/usr/share/omarchy/default/splash/sway.conf
+  local conf=/usr/share/omarchy/default/splash/sway.conf tmp
 
   [[ -f $conf ]] || return 0
+  # A real file, not a pipe: add_file first runs cmp on its source when the
+  # destination already exists (omarchy-splash put it there), and on a pipe cmp
+  # would use up the input and leave an empty sway.conf in the image.
+  tmp=$(mktemp) || return 1
   {
     cat "$conf"
     printf '\n# Zenbook Duo (zenbook-duo-splash): eDP-1 is already turned by the\n'
     printf "# boot console's plane rotation; sway's panel-orientation default would undo it.\n"
     printf 'output eDP-1 transform normal\n'
-  } | add_file - /usr/lib/omarchy-splash/sway.conf 644
+  } >"$tmp"
+  add_file "$tmp" /usr/lib/omarchy-splash/sway.conf 644
+  rm -f "$tmp"
 }
 
 help() {

@@ -179,7 +179,7 @@ Adds `xe.enable_dpcd_backlight=1` to `/etc/default/limine` (backup `limine.bak.z
 - **The `hyprland` step depends on this step.** Without the parameter the top screen is upside down in Hyprland. If a future Hyprland/aquamarine starts resetting the plane rotation, the top screen flips: go back to +180° on eDP-1 and hardware cursors.
 - **Check:** `sudo grep -A1 "plane 1A" /sys/kernel/debug/dri/0/i915_display_info` → `rotation=180`. Splash: `sudo omarchy-boot-rebuild` prints `Running build hook: [zenbook-duo-splash]` after `[omarchy-splash]`.
 - **Verified** after a reboot: disk password screen upright, top screen and pointer upright in all three orientations, touch and pen land under the finger.
-- **Pending** for the Omarchy 4.6 splash fix: check the password screen after a reboot. Its pointer (shown only when the touchpad is used) may still be drawn upside down on the top screen, since sway uses the hardware cursor there; typing the password isn't affected.
+- **Verified** on Omarchy 4.6.0 (kernel 7.3.6-11) after a reboot: the splash's disk password screen is upright on the top screen. Not checked: its pointer (shown only when the touchpad is used) may still be drawn upside down there, since sway uses the hardware cursor; typing the password isn't affected.
 - burakgon tried a kernel parameter and reverted it, because KWin ignores it. Omarchy has no KDE login screen, so his login-screen fix doesn't apply here.
 - The Limine boot menu is drawn by the firmware and stays upside down.
 

@@ -12,6 +12,8 @@
 #                                          works even while locked
 #        zenbook-duo-rotate lock           pause automatic rotation
 #        zenbook-duo-rotate unlock         resume it and apply the current sensor reading
+#        zenbook-duo-rotate fix-pipes      re-light eDP-1 first so it is upright again
+#                                          (done automatically after every resume)
 
 set -u
 
@@ -128,10 +130,48 @@ follow_brightness() {
   done < <(stdbuf -oL udevadm monitor --udev --subsystem-match=backlight 2>/dev/null)
 }
 
+# --- Pipe order -----------------------------------------------------------------
+# The kernel param video=eDP-1:panel_orientation=upside_down leaves the boot
+# console's 180° rotation on pipe A's primary plane, and Hyprland never resets it:
+# that is what keeps eDP-1 upright. But the rotation belongs to pipe A, not to
+# eDP-1. After a resume Hyprland may light the outputs in another order, give
+# pipe A to e.g. the HDMI monitor, and leave both screens upside down. Fix: turn
+# everything off, bring eDP-1 up alone (it takes the first free pipe, A), then
+# reload the config to bring the other outputs back on the other pipes.
+fix_pipes() {
+  local mons m since
+  mapfile -t mons < <(hyprctl monitors -j 2>/dev/null | jq -r '.[].name')
+  # With eDP-1 as the only output nothing can hold pipe A instead of it.
+  ((${#mons[@]} >= 2)) || return 0
+  [[ " ${mons[*]} " == *" eDP-1 "* ]] || return 0
+
+  since=$(date '+%Y-%m-%d %H:%M:%S')
+  touch "$RUNTIME_DIR/edp1-only" # zenbook-duo.lua: keep eDP-2 off for now
+  for m in "${mons[@]}"; do
+    [[ $m == eDP-1 ]] || hyprctl eval "hl.monitor({ output = \"$m\", disabled = true })" >/dev/null
+  done
+  hyprctl eval 'hl.monitor({ output = "eDP-1", disabled = true })' >/dev/null
+  sleep 1
+  reload_layout_retry
+  sleep 1
+  rm -f "$RUNTIME_DIR/edp1-only"
+  hyprctl reload >/dev/null # the rest, with their rules from monitors.lua
+
+  if [[ " ${mons[*]} " == *" eDP-2 "* ]]; then
+    sleep 2
+    if journalctl -k --since "$since" --no-pager -q 2>/dev/null | grep -qE "$EDP2_FAILURE"; then
+      mark_edp2_unsafe
+      return
+    fi
+    sync_bottom_brightness_later
+  fi
+}
+
 follow_resume() {
   local line
   while IFS= read -r line; do
-    [[ $line == *"PrepareForSleep (false"* ]] && sync_bottom_brightness_later
+    # Give Hyprland time to restore its outputs before re-ordering them.
+    [[ $line == *"PrepareForSleep (false"* ]] && (sleep 3; fix_pipes; sync_bottom_brightness_later) &
   done < <(stdbuf -oL gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 2>/dev/null)
 }
 
@@ -166,9 +206,13 @@ case "${1:-}" in
     apply "$1"
     exit
     ;;
+  fix-pipes)
+    fix_pipes
+    exit
+    ;;
   "") ;;
   *)
-    echo "usage: $0 [normal|left-up|right-up|lock|unlock]" >&2
+    echo "usage: $0 [normal|left-up|right-up|lock|unlock|fix-pipes]" >&2
     exit 1
     ;;
 esac

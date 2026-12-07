@@ -120,12 +120,14 @@ Each digitizer is pinned to its own screen and rotated with it. The bottom digit
 - **Detects the keyboard** through USB `0b05:1cd7`, which is present only while it lies on the bottom screen. Docked → bottom screen and its touch off. Lifted → back on.
 - **Guards against the xe #9196 bug.** After turning the bottom screen back on, it checks the kernel log for port-B errors. If any appear, it keeps the screen off for the rest of the boot and shows a notification, because retrying can hang the machine.
 - **Syncs brightness** from the top screen to the bottom one. Omarchy's keys, OSD and idle dimming only drive the top screen. The bottom one is matched at startup, after it turns on, and after resume.
+- **Keeps the top screen upright after resume.** The 180° rotation from `boot-orientation` belongs to the GPU's pipe A, not to the top screen. After a resume, Hyprland may give pipe A to another output (e.g. an HDMI monitor), and then both screens are upside down. 3 s after every resume with more than one screen on, the daemon turns all screens off, turns the top screen on alone (it takes pipe A back), then reloads the config to bring the others back. The screens flicker for about 3 s.
 
 Commands:
 ```sh
 zenbook-duo-rotate normal|left-up|right-up   # force a layout
 zenbook-duo-rotate lock                      # pause auto-rotation
 zenbook-duo-rotate unlock                    # resume it
+zenbook-duo-rotate fix-pipes                 # top screen upright again (also runs after resume)
 ```
 State is kept in `~/.local/state/zenbook-duo/`.
 
@@ -169,7 +171,7 @@ Adds `xe.enable_dpcd_backlight=1` to `/etc/default/limine` (backup `limine.bak.z
 ### `boot-orientation`
 - **Problem:** the top panel is mounted upside down. Hyprland could rotate it with `transform = 2`, but at power-on the boot text and Omarchy's disk password screen (Plymouth) are upside down. The lock screen after sleep is fine, since it runs inside Hyprland.
 - **Fix:** kernel parameter `video=eDP-1:panel_orientation=upside_down` in `/etc/default/limine` (backup `limine.bak.zenbook-duo-orientation`). The kernel then reports the panel's orientation (DRM `panel orientation` property), which fbcon and Plymouth follow.
-- **Side effect in Hyprland:** the boot console/Plymouth set the top panel's primary plane to a hardware rotation of 180° (KMS `rotation` property), and Hyprland (aquamarine 0.15) never resets it. So the picture is already upright with no Hyprland transform, and `zenbook-duo.lua` uses the transforms of an upright panel (normal 0, left-up 1, right-up 3 on eDP-1). The cursor plane is not rotated, so the hardware cursor was drawn upside down and moved the wrong way. `zenbook-duo.lua` therefore sets `cursor.no_hardware_cursors = 1` (software cursor, drawn into the rotated picture). Measured cost: none (within noise; see `docs/log.md`). Direct scanout is off by default anyway.
+- **Side effect in Hyprland:** the boot console/Plymouth set the top panel's primary plane to a hardware rotation of 180° (KMS `rotation` property), and Hyprland (aquamarine 0.15) never resets it. So the picture is already upright with no Hyprland transform (as long as the top screen stays on pipe A, which `zenbook-duo-rotate` makes sure of after resume), and `zenbook-duo.lua` uses the transforms of an upright panel (normal 0, left-up 1, right-up 3 on eDP-1). The cursor plane is not rotated, so the hardware cursor was drawn upside down and moved the wrong way. `zenbook-duo.lua` therefore sets `cursor.no_hardware_cursors = 1` (software cursor, drawn into the rotated picture). Measured cost: none (within noise; see `docs/log.md`). Direct scanout is off by default anyway.
 - **The `hyprland` step depends on this step.** Without the parameter the top screen is upside down in Hyprland. If a future Hyprland/aquamarine starts resetting the plane rotation, the top screen flips: go back to +180° on eDP-1 and hardware cursors.
 - **Check:** `sudo grep -A1 "plane 1A" /sys/kernel/debug/dri/0/i915_display_info` → `rotation=180`.
 - **Verified** after a reboot: disk password screen upright, top screen and pointer upright in all three orientations, touch and pen land under the finger.

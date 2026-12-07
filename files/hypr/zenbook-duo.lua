@@ -19,6 +19,10 @@
 -- would be drawn upside down and move the wrong way: use software cursors.
 -- If a future aquamarine starts resetting the plane rotation, the top screen
 -- flips: then go back to +180° on eDP-1 and drop no_hardware_cursors.
+-- The stale 180° belongs to pipe A, not to eDP-1: if Hyprland lights the outputs
+-- in another order (seen after resume with an HDMI monitor), another output gets
+-- pipe A and both are upside down. zenbook-duo-rotate fix-pipes (run after every
+-- resume) turns everything off and brings eDP-1 up first so it takes pipe A again.
 --
 -- Scale: each panel uses the scale on its own hl.monitor line in monitors.lua
 -- (where `omarchy hyprland monitor scaling` / Super+Alt+scale keys save it),
@@ -116,9 +120,13 @@ if edp2_off then
   orientation = "normal"
 end
 
+-- `zenbook-duo-rotate fix-pipes` sets this for a moment so eDP-1 comes up alone
+-- and gets pipe A back (see below); the orientation and touch stay as they are.
+local edp1_only = exists(runtime_dir .. "/edp1-only")
+
 local touch_transform = 0
 for _, m in ipairs(layouts[orientation]) do
-  if m.output == "eDP-2" and edp2_off then
+  if m.output == "eDP-2" and (edp2_off or edp1_only) then
     hl.monitor({ output = "eDP-2", disabled = true })
   else
     hl.monitor({

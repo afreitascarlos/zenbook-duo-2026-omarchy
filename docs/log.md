@@ -89,3 +89,11 @@ What was done, in order, including what didn't work. Newest at the bottom.
   - burakgon's repo has nothing on Bluetooth or hibernation.
   - Fix: the `bt-resume` step, a systemd-sleep hook that switches the new `hci0` off and on once after a resume in which it was replaced (detected by the inode of its sysfs directory). Tested as a user with a fake saved inode: replaced → switched off and on in 2.2 s, icon on; same inode → no change after 20 s; rfkill-blocked → left off. **Pending:** test after a real hibernate.
   - Upstream: the proper fix belongs in Quickshell (read the adapter's properties again after subscribing to `PropertiesChanged`).
+
+## 2026-12-01
+
+- **Both screens upside down after a resume:** with the Samsung 4K on HDMI-A-1 (keyboard docked, eDP-2 off), the top screen and the Samsung were both upside down after a suspend/resume. Hyprland showed transform 0 on both, as intended; nothing (Hyprland 0.56.2, aquamarine 0.15.1, kernel 7.2.15-4) had been updated.
+  - Cause (`/sys/kernel/debug/dri/0/i915_display_info`): the HDMI output was on **pipe A**, whose primary plane still has the 180° rotation left by `boot-orientation`, and eDP-1 was on pipe B with rotation 0. The stale rotation belongs to the pipe, not to eDP-1. On resume Hyprland re-lit the outputs in another order and the two swapped pipes.
+  - Fix: `zenbook-duo-rotate fix-pipes` turns every output off, turns eDP-1 on alone (with a runtime flag `edp1-only` that makes `zenbook-duo.lua` keep eDP-2 off for that moment), so it takes the first free pipe (A), then runs `hyprctl reload` to bring the others back. The daemon runs it 3 s after every resume (`PrepareForSleep false`) when more than one output is on. If eDP-2 was on, the kernel log is checked for port-B errors afterwards, as on undock.
+  - Verified by hand: after `fix-pipes`, eDP-1 is on pipe A (rotation 180) and HDMI on pipe C (rotation 0), both upright. **Pending:** check after a real suspend/resume with the HDMI monitor connected.
+  - Rejected alternative: drop the kernel parameter and go back to `transform = 2` on eDP-1 with the hardware cursor. Robust, but the disk password screen is upside down again; the user preferred keeping it upright.

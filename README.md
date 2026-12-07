@@ -79,7 +79,6 @@ Every step is safe to run again. Steps that change the system use `sudo`.
 | Disk password screen upside down at power-on (Plymouth, or Omarchy 4.6's own splash) | ✅ fixed | `boot-orientation` |
 | Detached (Bluetooth) keyboard at the disk password | ❌ by design | [known issues](#known-issues) |
 | Bottom screen after powering on with keyboard on it | ✅ fixed | `edp2-xe` |
-| Hot-unplugging an external monitor | ⚠️ froze once | [known issues](#known-issues) |
 
 Tent mode isn't possible on this laptop, so it isn't handled.
 
@@ -295,9 +294,6 @@ Replaces MyASUS "Battery care mode" + "Instant full charge".
 ### The detached keyboard can't type the disk password
 The password prompt runs from the initramfs, which has no Bluetooth. Put the keyboard on the bottom screen (it then connects over USB) to type it, and lift it afterwards.
 - Not fixed on purpose. Options considered: Bluetooth inside the initramfs (stores the keyboard's pairing key unencrypted on the boot partition; the only existing hook is from 2020), or TPM auto-unlock (no password at all, which together with Omarchy's automatic login means anyone who powers the laptop on gets the desktop).
-
-### Hot-unplugging an external monitor froze the machine
-Seen once (`xe intel_dmc_wl.c:227` WARNING storm). No fix yet.
 
 ### DKMS modules can't be signed on linux-omarchy 7.2.15-4
 The `sign-file` tool in `linux-omarchy-headers` 7.2.15-4 is linked against OpenSSL 4 (`libcrypto.so.4`), but Arch ships OpenSSL 3. DKMS prints `Failed to sign module … libcrypto.so.4: cannot open shared object file` and installs `hid-asus` and `xe` unsigned. With Secure Boot off, as the [install section](#install) asks, unsigned modules load normally and the warning can be ignored.

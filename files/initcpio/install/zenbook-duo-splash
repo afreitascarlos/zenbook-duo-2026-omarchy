@@ -1,0 +1,33 @@
+#!/bin/bash
+# Zenbook Duo UX8407AA: keep the top panel (eDP-1) upright in Omarchy's boot
+# splash and disk password screen (Omarchy 4.6+, sway in the initramfs).
+#
+# video=eDP-1:panel_orientation=upside_down (install.sh boot-orientation) makes
+# the boot console set eDP-1's primary plane to a hardware rotation of 180°, and
+# wlroots never resets it. sway also reads the panel orientation and turns the
+# output 180° by default, so the two cancel out and the prompt is upside down.
+# Hyprland has the same stale rotation and uses transform 0 on eDP-1; do the
+# same here.
+#
+# Runs after omarchy-splash (zenbook-duo-splash.conf appends it to HOOKS) and
+# replaces the image's copy of Omarchy's sway.conf with that file plus one line,
+# so it follows Omarchy's updates of the file.
+
+build() {
+  local conf=/usr/share/omarchy/default/splash/sway.conf
+
+  [[ -f $conf ]] || return 0
+  {
+    cat "$conf"
+    printf '\n# Zenbook Duo (zenbook-duo-splash): eDP-1 is already turned by the\n'
+    printf "# boot console's plane rotation; sway's panel-orientation default would undo it.\n"
+    printf 'output eDP-1 transform normal\n'
+  } | add_file - /usr/lib/omarchy-splash/sway.conf 644
+}
+
+help() {
+  cat <<HELPEOF
+Zenbook Duo UX8407AA: shows the top panel (eDP-1) upright in Omarchy's boot
+splash. Goes after omarchy-splash.
+HELPEOF
+}

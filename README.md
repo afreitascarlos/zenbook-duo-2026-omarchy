@@ -76,7 +76,7 @@ Every step is safe to run again. Steps that change the system use `sudo`.
 | Keyboard over Bluetooth | ✅ after pairing | [manual](#manual-steps) |
 | Boot menu always visible (dual boot with Windows) | ✅ optional | `limine-menu` |
 | US International keyboard with `'` + `c` = `ç` | ✅ optional | `keyboard-intl` |
-| Disk password screen (Plymouth) upside down at power-on | ✅ fixed | `boot-orientation` |
+| Disk password screen upside down at power-on (Plymouth, or Omarchy 4.6's own splash) | ✅ fixed | `boot-orientation` |
 | Detached (Bluetooth) keyboard at the disk password | ❌ by design | [known issues](#known-issues) |
 | Bottom screen after powering on with keyboard on it | ✅ fixed | `edp2-xe` |
 | Hot-unplugging an external monitor | ⚠️ froze once | [known issues](#known-issues) |
@@ -169,12 +169,17 @@ Adds `xe.enable_dpcd_backlight=1` to `/etc/default/limine` (backup `limine.bak.z
   - To keep the driver but switch off only the fix: `xe.zenbook_duo_edp2_tcss=0`.
 
 ### `boot-orientation`
-- **Problem:** the top panel is mounted upside down. Hyprland could rotate it with `transform = 2`, but at power-on the boot text and Omarchy's disk password screen (Plymouth) are upside down. The lock screen after sleep is fine, since it runs inside Hyprland.
+- **Problem:** the top panel is mounted upside down. Hyprland could rotate it with `transform = 2`, but at power-on the boot text and Omarchy's disk password screen are upside down. The lock screen after sleep is fine, since it runs inside Hyprland.
 - **Fix:** kernel parameter `video=eDP-1:panel_orientation=upside_down` in `/etc/default/limine` (backup `limine.bak.zenbook-duo-orientation`). The kernel then reports the panel's orientation (DRM `panel orientation` property), which fbcon and Plymouth follow.
+- **Omarchy 4.6+:** the disk password screen is no longer Plymouth but Omarchy's own splash: sway and Quickshell in the initramfs (`omarchy-splash` hook). sway also follows the panel orientation and turns eDP-1 by 180°, on top of the 180° the boot console left on the plane (see below), so the screen was upside down again. The step therefore also installs:
+  - `/etc/initcpio/install/zenbook-duo-splash`, a build hook that puts Omarchy's `sway.conf` into the image with `output eDP-1 transform normal` added. It copies Omarchy's current file at each rebuild, so Omarchy's updates to it are kept.
+  - `/etc/mkinitcpio.conf.d/zenbook-duo-splash.conf`, which adds that hook after `omarchy-splash` (only when Omarchy uses `omarchy-splash`).
+  - Then it rebuilds the boot images (`omarchy-boot-rebuild`, or `limine-update` on older Omarchy).
 - **Side effect in Hyprland:** the boot console/Plymouth set the top panel's primary plane to a hardware rotation of 180° (KMS `rotation` property), and Hyprland (aquamarine 0.15) never resets it. So the picture is already upright with no Hyprland transform (as long as the top screen stays on pipe A, which `zenbook-duo-rotate` makes sure of after resume), and `zenbook-duo.lua` uses the transforms of an upright panel (normal 0, left-up 1, right-up 3 on eDP-1). The cursor plane is not rotated, so the hardware cursor was drawn upside down and moved the wrong way. `zenbook-duo.lua` therefore sets `cursor.no_hardware_cursors = 1` (software cursor, drawn into the rotated picture). Measured cost: none (within noise; see `docs/log.md`). Direct scanout is off by default anyway.
 - **The `hyprland` step depends on this step.** Without the parameter the top screen is upside down in Hyprland. If a future Hyprland/aquamarine starts resetting the plane rotation, the top screen flips: go back to +180° on eDP-1 and hardware cursors.
-- **Check:** `sudo grep -A1 "plane 1A" /sys/kernel/debug/dri/0/i915_display_info` → `rotation=180`.
+- **Check:** `sudo grep -A1 "plane 1A" /sys/kernel/debug/dri/0/i915_display_info` → `rotation=180`. Splash: `sudo omarchy-boot-rebuild` prints `Running build hook: [zenbook-duo-splash]` after `[omarchy-splash]`.
 - **Verified** after a reboot: disk password screen upright, top screen and pointer upright in all three orientations, touch and pen land under the finger.
+- **Pending** for the Omarchy 4.6 splash fix: check the password screen after a reboot. Its pointer (shown only when the touchpad is used) may still be drawn upside down on the top screen, since sway uses the hardware cursor there; typing the password isn't affected.
 - burakgon tried a kernel parameter and reverted it, because KWin ignores it. Omarchy has no KDE login screen, so his login-screen fix doesn't apply here.
 - The Limine boot menu is drawn by the firmware and stays upside down.
 

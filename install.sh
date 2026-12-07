@@ -146,7 +146,7 @@ step_brightness() {
 }
 
 step_boot_orientation() {
-	say "boot-orientation: tell the kernel the top panel is mounted upside down (boot text, LUKS prompt)"
+	say "boot-orientation: top panel upright at boot (kernel panel orientation + Omarchy splash fix)"
 	# Sets the DRM "panel orientation" property on eDP-1. fbcon and Plymouth rotate by it;
 	# Side effect: fbcon/Plymouth leave eDP-1's primary plane at KMS rotation 180 and
 	# Hyprland never resets it, so zenbook-duo.lua has NO extra 180° for eDP-1 and uses
@@ -155,6 +155,11 @@ step_boot_orientation() {
 		sudo cp /etc/default/limine /etc/default/limine.bak.zenbook-duo-orientation
 		echo 'KERNEL_CMDLINE[default]+=" video=eDP-1:panel_orientation=upside_down"' | sudo tee -a /etc/default/limine >/dev/null
 	fi
+	# Omarchy 4.6+ draws the disk password screen with sway instead of Plymouth. sway
+	# turns eDP-1 by the panel orientation on top of that stale plane rotation, so this
+	# initramfs hook sets eDP-1 to transform normal in the splash's sway config.
+	sudo install -D -m 0644 "$F/initcpio/install/zenbook-duo-splash" /etc/initcpio/install/zenbook-duo-splash
+	sudo install -D -m 0644 "$F/mkinitcpio.conf.d/zenbook-duo-splash.conf" /etc/mkinitcpio.conf.d/zenbook-duo-splash.conf
 	NEED_LIMINE_UPDATE=1
 }
 
@@ -326,7 +331,13 @@ esac
 for s in "$@"; do run_step "$s"; done
 
 if ((NEED_LIMINE_UPDATE)); then
-	say "Rebuilding the boot image (limine-update)"
-	sudo limine-update
+	# Omarchy 4.6+ rebuilds through omarchy-boot-rebuild (Limine or systemd-boot).
+	if command -v omarchy-boot-rebuild >/dev/null; then
+		say "Rebuilding the boot images (omarchy-boot-rebuild)"
+		sudo omarchy-boot-rebuild
+	else
+		say "Rebuilding the boot image (limine-update)"
+		sudo limine-update
+	fi
 fi
 say "Done. Reboot if you changed raydium, brightness or ish-firmware."

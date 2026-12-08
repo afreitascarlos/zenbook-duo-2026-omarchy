@@ -19,7 +19,6 @@ Fixes and a small daemon that make the ASUS Zenbook Duo 2026 (UX8407AA, Intel Pa
 
 Optional (run by name, not part of `all`):
 
-- **Battery charge limit:** charge to 80% only, with a button in the Omarchy bar for a full charge during the next 24 hours, like MyASUS "Battery care mode" ([`charge-limit`](#charge-limit-optional-not-part-of-all))
 - **US International keyboard:** US layout with accents on dead keys, and `'` + `c` = `ç` instead of `ć`, for writing Portuguese and other accented languages ([`keyboard-intl`](#keyboard-intl-optional-not-part-of-all))
 - **Visible boot menu:** always show the Limine menu for 4 s instead of Omarchy's hidden one, handy for dual boot with Windows ([`limine-menu`](#limine-menu-optional-not-part-of-all))
 
@@ -40,7 +39,6 @@ git clone https://github.com/afreitascarlos/zenbook-duo-2026-omarchy
 cd zenbook-duo-2026-omarchy
 ./install.sh list          # show the steps
 ./install.sh all           # run them all, or name steps: ./install.sh packages raydium ...
-./install.sh charge-limit  # optional: 80% battery charge limit + bar button
 ./install.sh limine-menu   # optional: always show the boot menu (dual boot)
 ./install.sh keyboard-intl # optional: US International layout + ç
 ```
@@ -71,7 +69,7 @@ Every step is safe to run again. Steps that change the system use `sudo`.
 | Bar shows Bluetooth off after resuming from hibernation | ✅ fixed (test after next hibernate pending) | `bt-resume` |
 | Power-saver profile really saves power (quiet fans, SoC low-power, GPU power saving) | ✅ fixed | `power-profile-sync` |
 | Idle platform devices kept powered on | ✅ fixed (small gain) | `runtime-pm` |
-| Battery charge limit 80% + 24 h full charge from the bar | ✅ optional | `charge-limit` |
+| Battery charge limit 80% (+ one full charge on demand) | ✅ Omarchy 4.6 (power panel, `omarchy-battery-limit on`) | — |
 | CPU power limits per profile (Windows DTT values) | ✅ Omarchy default (thermald) | — |
 | Keyboard over Bluetooth | ✅ after pairing | [manual](#manual-steps) |
 | Boot menu always visible (dual boot with Windows) | ✅ optional | `limine-menu` |
@@ -255,26 +253,6 @@ For writing Portuguese (or other accented languages) on the Duo's US keyboard.
 - Applied after a Hyprland reload (`hyprctl reload`) and restart of the compose service (the step runs `omarchy-restart-xcompose`).
 - **Undo:** delete `~/.config/omarchy/keyboard-layouts` (or restore the backup), remove the two `ç` lines from `~/.XCompose`, then `hyprctl reload` and `omarchy-restart-xcompose`.
 
-### `charge-limit` (optional, not part of `all`)
-Replaces MyASUS "Battery care mode" + "Instant full charge".
-- The battery charges to **80%** only (`charge_control_end_threshold` of `asus-wmi`, on `BAT0`).
-- A button in the Omarchy bar (next to the indicators, left of the clock) allows **100% for 24 hours**. Afterwards the 80% limit comes back by itself. Clicking again during the 24 h goes back to 80% right away.
-- The limit is applied again at boot and after every resume, since ASUS firmware can reset it to 100%.
-- Pieces:
-
-  | Piece | Path |
-  |---|---|
-  | Script (`status` / `apply` / `boost` / `cancel` / `toggle`) | `/usr/local/bin/battery-charge-limit` |
-  | Boost end time | `/var/lib/battery-charge-limit/boost-until` |
-  | Boot + resume service | `/etc/systemd/system/battery-charge-limit.service` |
-  | End of boost | transient `battery-charge-limit-restore.timer` (`systemd-run`; created again at boot) |
-  | No password for the widget (`toggle`/`boost`/`cancel` only) | `/etc/sudoers.d/battery-charge-limit` |
-  | Bar widget | `~/.config/omarchy/plugins/zenbook-duo.charge-limit/` + entry in `~/.config/omarchy/shell.json` (`bar.layout.centerBegin`, backup `shell.json.bak.zenbook-duo-charge-limit`) |
-
-- Widget: `󰂁` dimmed while limited, hidden until the pointer is over the bar centre (like the indicators); `󰂅` highlighted and always shown during the boost. The tooltip says what a click does.
-- Not a udev rule on purpose: the battery can register after the rule runs.
-- **Check:** `battery-charge-limit status` → `{"limit":80,"threshold":80,"boostUntil":0}`.
-
 ## Manual steps
 
 1. **Pair the keyboard over Bluetooth**, so it keeps working when lifted off the screen:
@@ -315,8 +293,6 @@ files/systemd/                → /etc/systemd/system/
 files/system-sleep/           → /usr/lib/systemd/system-sleep/ (kbd-lid-wake, bt-resume)
 files/power/                  → /usr/local/lib/zenbook-duo/
 files/udev/                   → /etc/udev/rules.d/
-files/battery/                → /usr/local/bin/, /etc/sudoers.d/ (optional charge-limit)
-files/omarchy-plugin/         → ~/.config/omarchy/plugins/ (charge-limit bar widget)
 docs/hardware.md              devices, IDs and findings
 docs/log.md                   what was done, in order, including dead ends
 ```
@@ -338,7 +314,7 @@ This project would not exist without **[burakgon/zenbook-duo-2026-linux](https:/
 | `runtime-pm` | [`power-runtime-pm`](https://github.com/burakgon/zenbook-duo-2026-linux/tree/main/modules/power-runtime-pm), unchanged |
 | `raydium`, `brightness`, rotation | his hardware report: the touchscreen driver conflict, DPCD backlight, the accelerometer mount matrix, and the keyboard USB/Bluetooth IDs |
 
-Written for this project: the Hyprland side (`zenbook-duo.lua`, the `zenbook-duo-rotate` daemon for rotation, keyboard dock and brightness sync), `install.sh`, the Omarchy-kernel `xe` rebuild and its safety check, the Fn-lock change, the Bluetooth fix after hibernation (`bt-resume`), and the battery charge limit with its bar widget (`charge-limit`, first written on a Zenbook S14).
+Written for this project: the Hyprland side (`zenbook-duo.lua`, the `zenbook-duo-rotate` daemon for rotation, keyboard dock and brightness sync), `install.sh`, the Omarchy-kernel `xe` rebuild and its safety check, the Fn-lock change, and the Bluetooth fix after hibernation (`bt-resume`).
 
 I would also like to thank the [Omarchy](https://omarchy.org) team ([GitHub](https://github.com/omacom/omarchy)), especially [DHH](https://dhh.dk), for bringing back the joy of tinkering with a new OS.
 
